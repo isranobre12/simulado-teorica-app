@@ -54,6 +54,29 @@
   function dia(d) { d = d || new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function vib(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
+  // ---------- registro de uso (vai para /api/track; o servidor anota o IP) ----------
+  var SID = (function () { try { var s = sessionStorage.getItem('sid'); if (!s) { s = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('sid', s); } return s; } catch (e) { return 'x'; } })();
+  var EVQ = [];
+  function track(t, d) { EVQ.push({ t: t, d: d || {}, s: SID, at: Date.now() }); if (EVQ.length >= 10) flush(); }
+  function flush(beacon) {
+    if (!EVQ.length) return;
+    var body = JSON.stringify({ e: EVQ.splice(0, 50) });
+    try {
+      if (beacon && navigator.sendBeacon && navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }))) return;
+      fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
+    } catch (e) {}
+  }
+  setInterval(flush, 5000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(true); });
+  addEventListener('pagehide', function () { flush(true); });
+  (function () {
+    var p = {}, u = new URLSearchParams(location.search);
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].forEach(function (k) { if (u.get(k)) p[k] = u.get(k).slice(0, 80); });
+    if (document.referrer) p.ref = document.referrer.slice(0, 120);
+    p.tela = screen.width + 'x' + screen.height;
+    track('abriu', p);
+  })();
+
   function record(id, ok) {
     var r = S.q[id] || (S.q[id] = { n: 0, k: 0, last: 0 });
     r.n++; if (ok) r.k++; r.last = ok ? 1 : -1;
@@ -145,6 +168,19 @@
     return { mode: 'prova', items: items, i: p.i || 0, t0: p.t0, end: p.end, title: 'Prova completa' };
   }
 
+  // ---------- tela inicial: um botão só ----------
+  function splash() {
+    var h = '<section class="splash"><div class="sg">' + (window.placaSVG ? window.placaSVG('R1', 128) : '') + '</div>' +
+      '<h1>Bora treinar para a prova teórica?</h1><p>Questões no formato da prova do Detran, com a correção explicada em cada erro.</p>' +
+      '<div class="feats"><div style="--d:0"><b>170</b><span>questões com correção</span></div><div style="--d:1"><b>30</b><span>questões por prova</span></div><div style="--d:2"><b>60</b><span>minutos, igual à oficial</span></div></div>' +
+      '<button class="go" id="go">Iniciar' + I.arrow + '</button><small>Seu progresso fica salvo neste aparelho.</small></section>' + foot();
+    render(h);
+    document.getElementById('go').onclick = function () {
+      try { sessionStorage.setItem('entrou', '1'); } catch (e) {}
+      track('iniciar'); flush(); vib(15); home();
+    };
+  }
+
   // ---------- início ----------
   function home() {
     stop(); cur = null; window.scrollTo(0, 0);
@@ -206,8 +242,8 @@
     h += foot();
     render(h);
 
-    var b = document.getElementById('cont'); if (b) b.onclick = function () { cur = sp; startTick(); question(true); };
-    b = document.getElementById('desc'); if (b) b.onclick = function () { modal({ title: 'Descartar a prova?', text: 'As respostas dessa prova em andamento serão apagadas.', ok: 'Descartar', onOk: function () { put(CKEY, null); home(); } }); };
+    var b = document.getElementById('cont'); if (b) b.onclick = function () { cur = sp; startTick(); question(true); track('prova_continuou', { respondidas: resp }); };
+    b = document.getElementById('desc'); if (b) b.onclick = function () { modal({ title: 'Descartar a prova?', text: 'As respostas dessa prova em andamento serão apagadas.', ok: 'Descartar', onOk: function () { put(CKEY, null); track('prova_descartada'); home(); } }); };
     document.getElementById('go-prova').onclick = function () {
       if (sp && sp.end > Date.now()) return modal({ title: 'Começar uma prova nova?', text: 'Você tem uma prova em andamento. Se começar outra, ela será descartada.', ok: 'Começar nova prova', yel: true, onOk: startProva });
       startProva();
@@ -218,7 +254,7 @@
   }
   function foot() {
     return '<p class="foot">Conteúdo próprio, baseado no Código de Trânsito Brasileiro e nas regras da Resolução Contran 1.020/2025. Não somos ligados ao Detran nem à Senatran.<br>' +
-      'Seu progresso fica salvo neste aparelho.<br>Dúvidas: <a href="mailto:' + SUPORTE + '">' + SUPORTE + '</a><br>' +
+      'Seu progresso fica salvo neste aparelho. Registramos o uso do app (IP, cidade aproximada e ações) para melhorar o simulado.<br>Dúvidas: <a href="mailto:' + SUPORTE + '">' + SUPORTE + '</a><br>' +
       '<a href="' + SITE + '/termos" target="_blank" rel="noopener">Termos</a> · <a href="' + SITE + '/privacidade" target="_blank" rel="noopener">Privacidade</a></p>';
   }
 
@@ -227,9 +263,9 @@
     var items = [];
     ORDER.forEach(function (m) { pick(BANK.filter(function (q) { return q.m === m; }), PROVA[m]).forEach(function (q) { items.push(makeItem(q)); }); });
     cur = { mode: 'prova', items: shuffle(items), i: 0, t0: Date.now(), end: Date.now() + MIN * 60000, title: 'Prova completa' };
-    saveCur(); startTick(); question(true);
+    saveCur(); startTick(); question(true); track('prova_inicio');
   }
-  function startTreino(qs, title) { stop(); cur = { mode: 'treino', items: qs.map(makeItem), i: 0, t0: Date.now(), title: title, hits: 0 }; question(true); }
+  function startTreino(qs, title) { stop(); track('treino_inicio', { tipo: title, n: qs.length }); cur = { mode: 'treino', items: qs.map(makeItem), i: 0, t0: Date.now(), title: title, hits: 0 }; question(true); }
   function startTick() {
     stop();
     tick = setInterval(function () {
@@ -294,7 +330,7 @@
       return;
     }
     if (it.ans != null) return;
-    it.ans = o; var ok = o === 0; record(it.q.id, ok);
+    it.ans = o; var ok = o === 0; record(it.q.id, ok); track('resposta', { q: it.q.id, m: it.q.m, ok: ok ? 1 : 0, tipo: cur.title });
     if (ok) cur.hits++; else vib(60);
     app.querySelectorAll('.opt').forEach(function (b) {
       var v = +b.getAttribute('data-o'); b.disabled = true;
@@ -322,7 +358,7 @@
   }
   function goHome() {
     if (cur && cur.mode === 'prova') {
-      return modal({ title: 'Pausar a prova?', text: 'Suas respostas ficam salvas e o cronômetro continua correndo. Você pode continuar pelo início.', ok: 'Voltar ao início', no: 'Continuar a prova', icon: I.clock, onOk: function () { saveCur(); home(); } });
+      return modal({ title: 'Pausar a prova?', text: 'Suas respostas ficam salvas e o cronômetro continua correndo. Você pode continuar pelo início.', ok: 'Voltar ao início', no: 'Continuar a prova', icon: I.clock, onOk: function () { saveCur(); track('prova_pausou', { respondidas: answeredN() }); home(); } });
     }
     if (cur && cur.items.some(function (x) { return x.ans != null; }) && cur.i < cur.items.length - 1) {
       return modal({ title: 'Sair do treino?', text: 'O que você já respondeu fica salvo no seu progresso.', ok: 'Voltar ao início', no: 'Continuar treinando', onOk: home });
@@ -340,6 +376,7 @@
     });
     var ms = Math.min(Date.now(), c.end || Date.now()) - c.t0;
     if (c.mode === 'prova') { S.provas.push({ d: Date.now(), k: k, ms: ms }); if (S.provas.length > 50) S.provas.shift(); save(); put(CKEY, null); }
+    track(c.mode === 'prova' ? 'prova_fim' : 'treino_fim', { tipo: c.title, acertos: k, total: c.items.length, seg: Math.round(ms / 1000), tempo_esgotado: timeout ? 1 : 0 }); flush();
     cur = null; window.scrollTo(0, 0);
     var tot = c.items.length, prova = c.mode === 'prova', pass = prova ? k >= MIN_OK : k / tot >= 2 / 3, pct = Math.round(k / tot * 100);
     var col = pass ? '#12a66b' : pct >= 50 ? '#f0a500' : '#e5384c';
@@ -390,6 +427,7 @@
 
   fetch('questions.json').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (j) {
     BANK = j.questions; BANK.forEach(function (q) { BY[q.id] = q; });
-    home();
+    var entrou = false; try { entrou = !!sessionStorage.getItem('entrou'); } catch (e) {}
+    if (entrou) home(); else splash();
   }).catch(function () { app.innerHTML = '<div class="load">Não foi possível carregar as questões.<br>Confira sua internet e recarregue a página.</div>'; });
 })();
