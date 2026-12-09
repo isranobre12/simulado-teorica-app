@@ -1,34 +1,23 @@
 # Simulado da Teórica: app
 
-App aberto (sem login) com as 170 questões, a prova completa e os treinos. HTML, CSS e JS puros, sem build. Cada ação no app é registrada por IP e aparece no painel `/admin`.
+App aberto: quem tiver o link abre, clica em **Iniciar teste** e faz um teste igual ao do Detran (30 questões, 60 minutos, aprovação com 20 acertos). No final aparece a nota, o acerto por matéria e a correção de cada erro. Sem login, sem senha, sem banco de dados.
+
+HTML, CSS e JS puros, sem build.
 
 ## Arquivos
 
 | Arquivo | Para que serve |
 |---|---|
-| `index.html` | Telas e visual do app |
-| `app.js` | Funcionamento: tela inicial, painel, treino, prova, resultado e registro de uso |
+| `index.html` | Telas e visual |
+| `app.js` | Funcionamento do teste |
 | `questions.json` | As 170 questões (a resposta certa é sempre a primeira de `o`) |
 | `placas.js` | Desenho das placas |
-| `admin.html` | Painel com cada IP e o que ele fez no app (abre em `/admin`) |
-| `api/track.js` | Recebe as ações do app e guarda por IP |
-| `api/stats.js` | Entrega os dados para o painel (protegido por senha) |
 
 ## Publicar na Vercel
 
 1. Em [vercel.com/new](https://vercel.com/new), clique em **Import** no repositório `simulado-teorica-app`.
-2. **Framework Preset:** Other. Sem Build Command e sem Output Directory. Clique em **Deploy**.
-3. **Banco para o registro por IP:** no projeto, abra **Storage** → **Create Database** → **Upstash for Redis** (plano grátis) → **Connect** a este projeto. A Vercel cria sozinha as variáveis `KV_REST_API_URL` e `KV_REST_API_TOKEN`.
-4. **Senha do painel:** em **Settings** → **Environment Variables**, crie `ADMIN_KEY` com uma senha forte só sua.
-5. Em **Deployments**, clique nos três pontinhos do último deploy → **Redeploy**, para as variáveis valerem.
-
-Pronto: o app fica em `https://SEU-DOMINIO.vercel.app/` e o painel em `https://SEU-DOMINIO.vercel.app/admin`.
-
-## O que é registrado
-
-Por IP: cidade, estado e país aproximados, aparelho e navegador, primeiro e último acesso, e a linha do tempo das ações: abriu o app (com UTM e origem), clicou em Iniciar, começou treino, cada resposta (questão, acertou ou errou), começou, pausou, continuou ou entregou a prova (com a nota).
-
-Guarda as últimas 2.000 ações de cada IP. O app avisa no rodapé que registra esse uso. Inclua isso também na sua política de privacidade (LGPD).
+2. **Framework Preset:** Other. Sem Build Command e sem Output Directory.
+3. **Deploy.** O link do app é o endereço que a Vercel mostrar (por exemplo `https://simulado-teorica-app.vercel.app`).
 
 ## Onde mudar as coisas
 

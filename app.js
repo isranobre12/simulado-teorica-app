@@ -54,29 +54,6 @@
   function dia(d) { d = d || new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function vib(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
-  // ---------- registro de uso (vai para /api/track; o servidor anota o IP) ----------
-  var SID = (function () { try { var s = sessionStorage.getItem('sid'); if (!s) { s = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('sid', s); } return s; } catch (e) { return 'x'; } })();
-  var EVQ = [];
-  function track(t, d) { EVQ.push({ t: t, d: d || {}, s: SID, at: Date.now() }); if (EVQ.length >= 10) flush(); }
-  function flush(beacon) {
-    if (!EVQ.length) return;
-    var body = JSON.stringify({ e: EVQ.splice(0, 50) });
-    try {
-      if (beacon && navigator.sendBeacon && navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }))) return;
-      fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
-    } catch (e) {}
-  }
-  setInterval(flush, 5000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(true); });
-  addEventListener('pagehide', function () { flush(true); });
-  (function () {
-    var p = {}, u = new URLSearchParams(location.search);
-    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].forEach(function (k) { if (u.get(k)) p[k] = u.get(k).slice(0, 80); });
-    if (document.referrer) p.ref = document.referrer.slice(0, 120);
-    p.tela = screen.width + 'x' + screen.height;
-    track('abriu', p);
-  })();
-
   function record(id, ok) {
     var r = S.q[id] || (S.q[id] = { n: 0, k: 0, last: 0 });
     r.n++; if (ok) r.k++; r.last = ok ? 1 : -1;
@@ -165,96 +142,25 @@
     var p = load(CKEY); if (!p || !p.items) return null;
     var items = [];
     for (var k = 0; k < p.items.length; k++) { var x = p.items[k], q = BY[x.id]; if (!q) return null; items.push({ q: q, ord: x.ord, ans: x.ans, f: !!x.f }); }
-    return { mode: 'prova', items: items, i: p.i || 0, t0: p.t0, end: p.end, title: 'Prova completa' };
+    return { mode: 'prova', items: items, i: p.i || 0, t0: p.t0, end: p.end, title: 'Teste' };
   }
 
   // ---------- tela inicial: um botão só ----------
-  function splash() {
-    var h = '<section class="splash"><div class="sg">' + (window.placaSVG ? window.placaSVG('R1', 128) : '') + '</div>' +
-      '<h1>Bora treinar para a prova teórica?</h1><p>Questões no formato da prova do Detran, com a correção explicada em cada erro.</p>' +
-      '<div class="feats"><div style="--d:0"><b>170</b><span>questões com correção</span></div><div style="--d:1"><b>30</b><span>questões por prova</span></div><div style="--d:2"><b>60</b><span>minutos, igual à oficial</span></div></div>' +
-      '<button class="go" id="go">Iniciar' + I.arrow + '</button><small>Seu progresso fica salvo neste aparelho.</small></section>' + foot();
-    render(h);
-    document.getElementById('go').onclick = function () {
-      try { sessionStorage.setItem('entrou', '1'); } catch (e) {}
-      track('iniciar'); flush(); vib(15); home();
-    };
-  }
-
-  // ---------- início ----------
   function home() {
     stop(); cur = null; window.scrollTo(0, 0);
-    var g = stat(), last = S.provas.slice(-3), avg = null, wr = wrongList().length, st = streak();
-    if (last.length) avg = Math.round(last.reduce(function (s, p) { return s + p.k; }, 0) / last.length);
-    var frac = avg != null ? avg / TOTAL : g.pct != null ? g.pct / 100 : 0;
-    var pc = avg != null ? Math.round(avg / TOTAL * 100) : g.pct;
-    var inner = avg != null ? '<div class="n"><em style="font-style:normal" data-count="' + avg + '">0</em><small>/30</small></div><span>média</span>'
-      : g.pct != null ? '<div class="n"><em style="font-style:normal" data-count="' + g.pct + '">0</em><small>%</small></div><span>acerto</span>'
-      : '<div class="n">—</div><span>acerto</span>';
-    var msg = avg != null
-      ? (avg >= MIN_OK ? 'Você está <b>passando</b>. Continue treinando os pontos fracos para chegar com folga.' : (MIN_OK - avg === 1 ? 'Falta <b>1 acerto</b>' : 'Faltam <b>' + (MIN_OK - avg) + ' acertos</b>') + ' para a meta de 20. Treine as matérias em vermelho.')
-      : 'Na prova são <b>30 questões</b> e é preciso acertar <b>20 (67%)</b>. Faça uma prova completa para ver onde você está.';
-    var answered = 0; Object.keys(S.q).forEach(function (k) { answered += S.q[k].n; });
-
-    var h = '<section class="hero"><div class="hero-top">' + ring(frac, pc == null ? 'rgba(255,255,255,.3)' : pc >= 67 ? '#2ad48a' : pc >= 50 ? '#ffc61a' : '#ff5a6a', 112, inner, 10, 'rgba(255,255,255,.12)') +
-      '<div><div class="eyebrow">' + (avg != null ? 'Média das suas últimas ' + last.length + (last.length > 1 ? ' provas' : ' prova') : 'Seu acerto até agora') + '</div><p>' + msg + '</p></div></div>' +
-      '<div class="chips">' + (st ? '<span class="chip fire">' + I.fire + '<b>' + st + '</b> ' + (st > 1 ? 'dias seguidos' : 'dia de estudo') + '</span>' : '') +
-      '<span class="chip"><b>' + answered + '</b> respostas</span><span class="chip"><b>' + S.provas.length + '</b> ' + (S.provas.length === 1 ? 'prova feita' : 'provas feitas') + '</span>' +
-      '<span class="chip"><b>' + g.seen + '</b>/' + g.total + ' questões vistas</span></div></section>';
-
-    var sp = savedProva();
-    if (sp && sp.end > Date.now()) {
-      var resp = sp.items.filter(function (x) { return x.ans != null; }).length;
-      h += '<div class="resume"><span class="ri">' + I.play + '</span><div class="rt"><b>Prova em andamento</b>' + resp + ' de 30 respondidas · ' + fmt(sp.end - Date.now()) + ' restantes</div>' +
-        '<div class="rb"><button id="cont">Continuar</button><button class="x" id="desc">Descartar</button></div></div>';
-    } else if (sp) put(CKEY, null);
-
-    h += '<button class="cta" id="go-prova"><span class="ci">' + I.doc + '</span><span><b>Fazer prova completa</b><small>30 questões · 60 minutos · formato da prova oficial</small></span><span class="ar">' + I.arrow + '</span></button>';
-    h += '<div class="duo"><button class="tile" id="go-erros"' + (wr ? '' : ' disabled') + '>' + (wr ? '<span class="badge">' + wr + '</span>' : '') +
-      '<span class="ti" style="background:var(--badbg);color:var(--bad)">' + I.redo + '</span><b>Revisar meus erros</b><small>' + (wr ? 'Até 15 questões que você errou' : 'Nenhum erro para revisar') + '</small></button>' +
-      '<button class="tile" id="go-rapido"><span class="ti" style="background:var(--selbg);color:var(--acc)">' + I.bolt + '</span><b>Treino rápido</b><small>10 questões de todas as matérias</small></button></div>';
-
-    var weak = null, wp = 101;
-    ORDER.forEach(function (m) { var s = stat(m); if (s.pct != null && s.pct < 67 && s.pct < wp) { wp = s.pct; weak = m; } });
-    h += '<h2><span>Onde você erra mais</span></h2><div class="subj">';
-    ORDER.forEach(function (m, k) {
-      var s = stat(m);
-      h += '<button class="sj" style="--d:' + k + '" data-m="' + m + '">' + sIcon(m, 'si') + '<span class="st"><b>' + MAT[m] + (m === weak ? ' <span class="weak">Mais fraca</span>' : '') + '</b>' +
-        '<small>' + s.seen + ' de ' + s.total + ' questões vistas</small><span class="pbar"><i style="background:' + COR[m] + '" data-w="' + (s.seen / s.total * 100) + '%"></i></span></span>' +
-        '<span class="pc ' + (s.pct == null ? 'na' : cls(s.pct)) + '">' + (s.pct == null ? '—' : s.pct + '%') + '</span></button>';
-    });
-    h += '</div><p class="muted" style="margin:10px 2px 0">Toque numa matéria para treinar 10 questões com a correção na hora.</p>';
-
-    if (S.provas.length) {
-      var ps = S.provas.slice(-8);
-      h += '<h2><span>Sua evolução nas provas</span></h2><div class="card"><div class="bars"><div class="gl"><span>meta 20</span></div>';
-      ps.forEach(function (p, k) { h += '<div class="col"><i style="--d:' + k + ';background:' + (p.k >= MIN_OK ? 'linear-gradient(180deg,#2ad48a,#12855a)' : 'linear-gradient(180deg,#ff7d8b,#d23246)') + '" data-h="' + (p.k / TOTAL * 100) + '%"><b>' + p.k + '</b></i></div>'; });
-      h += '</div><div class="lbls">';
-      ps.forEach(function (p) { var d = new Date(p.d); h += '<span>' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '</span>'; });
-      h += '</div><div class="hist">';
-      S.provas.slice(-4).reverse().forEach(function (p) {
-        var d = new Date(p.d);
-        h += '<div class="hrow"><span class="hd"><b>' + d.toLocaleDateString('pt-BR') + '</b> às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · ' + Math.max(1, Math.round(p.ms / 60000)) + ' min</span>' +
-          '<span class="pill ' + (p.k >= MIN_OK ? 'ok' : 'bad') + '">' + p.k + '/30</span></div>';
-      });
-      h += '</div></div>';
-    }
-    h += foot();
+    var sp = savedProva(); if (sp && sp.end <= Date.now()) { put(CKEY, null); sp = null; }
+    var resp = sp ? sp.items.filter(function (x) { return x.ans != null; }).length : 0;
+    var h = '<section class="splash"><div class="sg">' + (window.placaSVG ? window.placaSVG('R1', 128) : '') + '</div>' +
+      '<h1>Você passaria na prova teórica hoje?</h1><p>Um teste igual ao do Detran: 30 questões, 60 minutos e aprovação com 20 acertos. No final você vê a correção de cada erro.</p>' +
+      '<div class="feats"><div style="--d:0"><b>30</b><span>questões</span></div><div style="--d:1"><b>60</b><span>minutos</span></div><div style="--d:2"><b>20</b><span>acertos para passar</span></div></div>' +
+      '<button class="go" id="go">' + (sp ? 'Continuar teste' : 'Iniciar teste') + I.arrow + '</button>' +
+      '<small>' + (sp ? resp + ' de 30 respondidas · ' + fmt(sp.end - Date.now()) + ' restantes' : 'As questões mudam a cada teste.') + '</small></section>' + foot();
     render(h);
-
-    var b = document.getElementById('cont'); if (b) b.onclick = function () { cur = sp; startTick(); question(true); track('prova_continuou', { respondidas: resp }); };
-    b = document.getElementById('desc'); if (b) b.onclick = function () { modal({ title: 'Descartar a prova?', text: 'As respostas dessa prova em andamento serão apagadas.', ok: 'Descartar', onOk: function () { put(CKEY, null); track('prova_descartada'); home(); } }); };
-    document.getElementById('go-prova').onclick = function () {
-      if (sp && sp.end > Date.now()) return modal({ title: 'Começar uma prova nova?', text: 'Você tem uma prova em andamento. Se começar outra, ela será descartada.', ok: 'Começar nova prova', yel: true, onOk: startProva });
-      startProva();
-    };
-    document.getElementById('go-erros').onclick = function () { startTreino(pick(wrongList(), 15), 'Revisão dos erros'); };
-    document.getElementById('go-rapido').onclick = function () { startTreino(pick(BANK, 10), 'Treino rápido'); };
-    app.querySelectorAll('.sj').forEach(function (el) { el.onclick = function () { var m = el.getAttribute('data-m'); startTreino(pick(BANK.filter(function (q) { return q.m === m; }), 10), MAT[m]); }; });
+    document.getElementById('go').onclick = function () { vib(15); if (sp) { cur = sp; startTick(); question(true); } else startProva(); };
   }
   function foot() {
     return '<p class="foot">Conteúdo próprio, baseado no Código de Trânsito Brasileiro e nas regras da Resolução Contran 1.020/2025. Não somos ligados ao Detran nem à Senatran.<br>' +
-      'Seu progresso fica salvo neste aparelho. Registramos o uso do app (IP, cidade aproximada e ações) para melhorar o simulado.<br>Dúvidas: <a href="mailto:' + SUPORTE + '">' + SUPORTE + '</a><br>' +
+      'Dúvidas: <a href="mailto:' + SUPORTE + '">' + SUPORTE + '</a><br>' +
       '<a href="' + SITE + '/termos" target="_blank" rel="noopener">Termos</a> · <a href="' + SITE + '/privacidade" target="_blank" rel="noopener">Privacidade</a></p>';
   }
 
@@ -262,10 +168,10 @@
   function startProva() {
     var items = [];
     ORDER.forEach(function (m) { pick(BANK.filter(function (q) { return q.m === m; }), PROVA[m]).forEach(function (q) { items.push(makeItem(q)); }); });
-    cur = { mode: 'prova', items: shuffle(items), i: 0, t0: Date.now(), end: Date.now() + MIN * 60000, title: 'Prova completa' };
-    saveCur(); startTick(); question(true); track('prova_inicio');
+    cur = { mode: 'prova', items: shuffle(items), i: 0, t0: Date.now(), end: Date.now() + MIN * 60000, title: 'Teste' };
+    saveCur(); startTick(); question(true);
   }
-  function startTreino(qs, title) { stop(); track('treino_inicio', { tipo: title, n: qs.length }); cur = { mode: 'treino', items: qs.map(makeItem), i: 0, t0: Date.now(), title: title, hits: 0 }; question(true); }
+  function startTreino(qs, title) { stop(); cur = { mode: 'treino', items: qs.map(makeItem), i: 0, t0: Date.now(), title: title, hits: 0 }; question(true); }
   function startTick() {
     stop();
     tick = setInterval(function () {
@@ -330,7 +236,7 @@
       return;
     }
     if (it.ans != null) return;
-    it.ans = o; var ok = o === 0; record(it.q.id, ok); track('resposta', { q: it.q.id, m: it.q.m, ok: ok ? 1 : 0, tipo: cur.title });
+    it.ans = o; var ok = o === 0; record(it.q.id, ok);
     if (ok) cur.hits++; else vib(60);
     app.querySelectorAll('.opt').forEach(function (b) {
       var v = +b.getAttribute('data-o'); b.disabled = true;
@@ -358,7 +264,7 @@
   }
   function goHome() {
     if (cur && cur.mode === 'prova') {
-      return modal({ title: 'Pausar a prova?', text: 'Suas respostas ficam salvas e o cronômetro continua correndo. Você pode continuar pelo início.', ok: 'Voltar ao início', no: 'Continuar a prova', icon: I.clock, onOk: function () { saveCur(); track('prova_pausou', { respondidas: answeredN() }); home(); } });
+      return modal({ title: 'Pausar o teste?', text: 'Suas respostas ficam salvas e o cronômetro continua correndo. Você pode continuar pela tela inicial.', ok: 'Voltar ao início', no: 'Continuar a prova', icon: I.clock, onOk: function () { saveCur(); home(); } });
     }
     if (cur && cur.items.some(function (x) { return x.ans != null; }) && cur.i < cur.items.length - 1) {
       return modal({ title: 'Sair do treino?', text: 'O que você já respondeu fica salvo no seu progresso.', ok: 'Voltar ao início', no: 'Continuar treinando', onOk: home });
@@ -376,7 +282,6 @@
     });
     var ms = Math.min(Date.now(), c.end || Date.now()) - c.t0;
     if (c.mode === 'prova') { S.provas.push({ d: Date.now(), k: k, ms: ms }); if (S.provas.length > 50) S.provas.shift(); save(); put(CKEY, null); }
-    track(c.mode === 'prova' ? 'prova_fim' : 'treino_fim', { tipo: c.title, acertos: k, total: c.items.length, seg: Math.round(ms / 1000), tempo_esgotado: timeout ? 1 : 0 }); flush();
     cur = null; window.scrollTo(0, 0);
     var tot = c.items.length, prova = c.mode === 'prova', pass = prova ? k >= MIN_OK : k / tot >= 2 / 3, pct = Math.round(k / tot * 100);
     var col = pass ? '#12a66b' : pct >= 50 ? '#f0a500' : '#e5384c';
@@ -394,7 +299,7 @@
       h += '</div>';
     }
     var wrong = c.items.filter(function (it) { return it.ans !== 0; });
-    h += '<button class="btn" id="again">' + I.redo + (prova ? 'Fazer outra prova' : 'Treinar de novo') + '</button><button class="btn ghost" id="back">Voltar ao início</button>';
+    h += '<button class="btn" id="again">' + I.redo + (prova ? 'Fazer novo teste' : 'Treinar de novo') + '</button><button class="btn ghost" id="back">Voltar ao início</button>';
     if (wrong.length) {
       h += '<h2><span>Questões que você errou</span><span>' + wrong.length + '</span></h2><div class="card">';
       wrong.forEach(function (it) {
@@ -427,7 +332,6 @@
 
   fetch('questions.json').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (j) {
     BANK = j.questions; BANK.forEach(function (q) { BY[q.id] = q; });
-    var entrou = false; try { entrou = !!sessionStorage.getItem('entrou'); } catch (e) {}
-    if (entrou) home(); else splash();
+    home();
   }).catch(function () { app.innerHTML = '<div class="load">Não foi possível carregar as questões.<br>Confira sua internet e recarregue a página.</div>'; });
 })();
